@@ -85,6 +85,22 @@ export function facetCount(
   return n
 }
 
+// Whether a tick group is worth showing under the current selection: at least
+// one of its filters would still find a product, or the shopper has something
+// ticked in it. A group of nothing but noughts ("Shape: Rectangular 0, Corner 0")
+// is a dead end on a page of chairs, so it goes - and comes back the moment a
+// change elsewhere gives any of its filters a product again. A group holding a
+// tick always stays, or the shopper could not untick it.
+export function groupHasLiveFilter(
+  groupId: string,
+  filterIds: readonly string[],
+  matrixEntries: FltMatrixEntry[],
+  selection: FltSelection,
+): boolean {
+  if ((selection.get(groupId)?.size ?? 0) > 0) return true
+  return filterIds.some((filterId) => facetCount(filterId, groupId, matrixEntries, selection) > 0)
+}
+
 // Which single filter should restyle a product's card - the first ticked filter
 // the product matches, walking groups and their filters in the owner's order.
 // Deterministic, so ticking Blue then Oak always shows the blue card, and

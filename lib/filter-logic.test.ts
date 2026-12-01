@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { facetCount, matchesSelection, pickCombinationFilters, pickSwapFilter, pickSwapFilters, type FltMatrixEntry, type FltSelection } from './filter-logic'
+import { facetCount, groupHasLiveFilter, matchesSelection, pickCombinationFilters, pickSwapFilter, pickSwapFilters, type FltMatrixEntry, type FltSelection } from './filter-logic'
 
 const sel = (entries: [string, string[]][]): FltSelection => new Map(entries.map(([g, ids]) => [g, new Set(ids)]))
 
@@ -148,5 +148,32 @@ describe('pickCombinationFilters', () => {
 
   it('returns empty with nothing chosen', () => {
     expect(pickCombinationFilters(['blue'], sel([]), groups)).toEqual([])
+  })
+})
+
+describe('groupHasLiveFilter', () => {
+  // Two chairs and a desk. Category is one group, Shape another; only the desk
+  // has a shape, as on a real shop where Shape is a desk attribute.
+  const entries: FltMatrixEntry[] = [
+    ['chair1', ['cat-chairs', 'col-red']],
+    ['chair2', ['cat-chairs', 'col-green']],
+    ['desk1', ['cat-desks', 'shape-rect']],
+  ]
+  const shape = ['shape-rect', 'shape-corner']
+
+  it('keeps a group while any of its filters would find a product', () => {
+    expect(groupHasLiveFilter('shape', shape, entries, sel([]))).toBe(true)
+  })
+
+  it('hides a group whose filters all come to nought under the current ticks', () => {
+    expect(groupHasLiveFilter('shape', shape, entries, sel([['cat', ['cat-chairs']]]))).toBe(false)
+  })
+
+  it('brings it back once a change elsewhere gives one of its filters a product', () => {
+    expect(groupHasLiveFilter('shape', shape, entries, sel([['cat', ['cat-chairs', 'cat-desks']]]))).toBe(true)
+  })
+
+  it('always keeps a group the shopper has something ticked in, even at nought', () => {
+    expect(groupHasLiveFilter('shape', shape, entries, sel([['cat', ['cat-chairs']], ['shape', ['shape-corner']]]))).toBe(true)
   })
 })

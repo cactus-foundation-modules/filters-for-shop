@@ -1,7 +1,7 @@
 'use client'
 
 import { startTransition, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { facetCount, matchesSelection, pickCombinationFilters, pickSwapFilters, type FltMatrixEntry, type FltSelection } from '@/modules/filters-for-shop/lib/filter-logic'
+import { facetCount, groupHasLiveFilter, matchesSelection, pickCombinationFilters, pickSwapFilters, type FltMatrixEntry, type FltSelection } from '@/modules/filters-for-shop/lib/filter-logic'
 import { applySelectionToParams, preselectByGroup, selectionFromParams } from '@/modules/filters-for-shop/lib/preselect'
 import { isImageSwatch, type FltControlType } from '@/modules/filters-for-shop/lib/types'
 import { pageHref } from '@/modules/shop/lib/page-href'
@@ -9,6 +9,7 @@ import { holdScrollPosition, releaseScrollHold, ScrollHoldSnapshot, type HeldScr
 import { FLT_SORT_OPTIONS, FLT_SORT_RECOMMENDED_PARAM, isFltSortValue, sortProductIds, sortValueFromParam, type FltSortKey, type FltSortValue } from '@/modules/filters-for-shop/lib/sort'
 import { EMPTY_SWAP_INDEX, unpackSwaps, type FltSwapIndex } from '@/modules/filters-for-shop/lib/swap-pack'
 import { unpackFilterGrid, type FltPackedGrid } from '@/modules/filters-for-shop/lib/grid-pack'
+import { nextCardBatch } from '@/modules/filters-for-shop/lib/card-batch'
 import { withOptionParams } from '@/modules/filters-for-shop/lib/option-param'
 import type { FltSwap } from '@/modules/filters-for-shop/lib/db/matching'
 import { describeRange, formatRangeParam, isRangeActive, NO_PRICE_RANGE, normaliseRange, parseRangeParam, priceInRange, rangeFromBand, sameRange, sliderScale, type FltPriceRange } from '@/modules/filters-for-shop/lib/price-range'
@@ -331,9 +332,12 @@ export function FilterShell({ packedGrid, showSort, defaultSort = '', columns, p
   const [cardsFailed, setCardsFailed] = useState(false)
   const [cardsLoading, setCardsLoading] = useState(false)
   const [cardRetry, setCardRetry] = useState(0)
-  // The span in flight, so a scroll observer firing four times in a second asks
-  // once. A ref, because it has to be true the moment the effect decides.
-  const fetchingRef = useRef<string | null>(null)
+  // Every id asked for and not yet back, so a scroll observer firing four times
+  // in a second asks once, and a window that grows while a batch is out never
+  // asks for any of that batch again (lib/card-batch.ts says why a whole-request
+  // comparison printed products twice). A ref, because it has to be true the
+  // moment the effect decides.
+  const inFlightRef = useRef<Set<string>>(new Set())
   const [drawerOpen, setDrawerOpen] = useState(false)
   const [closedGroups, setClosedGroups] = useState<Set<string>>(new Set())
   const [unfoldedGroups, setUnfoldedGroups] = useState<Set<string>>(new Set())
@@ -544,21 +548,19 @@ export function FilterShell({ packedGrid, showSort, defaultSort = '', columns, p
     // for more than that would quietly drop the tail. Capped here instead, and
     // the effect re-runs as each batch lands (extraCards is a dependency), so a
     // deep jump fills in over a few calls rather than half-filling once.
-    const missing = windowIds.filter((id) => !loadedIdsRef.current.has(id)).slice(0, Math.max(1, Math.floor(pageSize) || 1))
+    const missing = nextCardBatch(windowIds, loadedIdsRef.current, inFlightRef.current, pageSize)
     if (missing.length === 0) return
-    const key = missing.join(',')
-    if (fetchingRef.current === key) return
-    fetchingRef.current = key
+    for (const id of missing) inFlightRef.current.add(id)
     setCardsLoading(true)
     setCardsFailed(false)
     // Deliberately NOT cancelled when the window moves on. A batch already asked
     // for is worth keeping whatever the shopper has ticked since - the cards go
     // into the grid and the passes below decide whether to show them, which is
     // exactly what happens to every other card here. Discarding it deadlocks:
-    // tick a filter and untick it, and the window is the same window with the
-    // same ids, so the in-flight guard above refuses to ask again - while the
-    // answer that would have filled it is being thrown away on arrival. That
-    // page then never loads at all.
+    // tick a filter and untick it, and the window holds the same ids, which the
+    // in-flight guard above refuses to ask for again - while the answer that
+    // would have filled it is being thrown away on arrival. That page then never
+    // loads at all.
     loadCards(missing)
       .then((nodes) => {
         // Marked loaded on arrival, not on request: a failed batch has to be
@@ -575,10 +577,11 @@ export function FilterShell({ packedGrid, showSort, defaultSort = '', columns, p
       })
       .catch(() => setCardsFailed(true))
       .finally(() => {
-        // Only if it is still ours. A later batch may have claimed the slot
-        // while this one was out, and clearing that would let a duplicate go.
-        if (fetchingRef.current === key) fetchingRef.current = null
-        setCardsLoading(false)
+        // Released whether it worked or not: a loaded id is now in loadedIdsRef,
+        // and a failed one has to be askable again by the retry button. Only
+        // this batch's ids - another batch may still be out.
+        for (const id of missing) inFlightRef.current.delete(id)
+        setCardsLoading(inFlightRef.current.size > 0)
       })
     // cardRetry is in the list on purpose and read nowhere: it is how the retry
     // button asks again for a window that has not otherwise changed.
@@ -801,8 +804,15 @@ export function FilterShell({ packedGrid, showSort, defaultSort = '', columns, p
   const activeCount = [...selected.values()].reduce((n, s) => n + s.size, 0) + (rangeChip ? 1 : 0)
   const totalCount = matrixEntries.length || null
   // A slider shows whenever the shelf's prices give it room, bands or none; a
-  // tick group needs something to tick.
-  const shownGroups = groups.filter((g) => (g.controlType === 'RANGE' ? priceScale !== null : g.filters.length > 0))
+  // tick group needs something to tick that would still find a product under
+  // what is ticked now (lib/filter-logic.ts groupHasLiveFilter). Until the URL
+  // has been read the selection is provisional, so the groups the server
+  // offered all stay - hiding them there and back again would flicker.
+  const shownGroups = groups.filter((g) =>
+    g.controlType === 'RANGE'
+      ? priceScale !== null
+      : g.filters.length > 0 && (!urlRead || groupHasLiveFilter(g.id, g.filters.map((f) => f.id), countedEntries, selected)),
+  )
 
   // How many cards the filters have left, which is what the pager pages over.
   // Falls back to the whole set before the first filter pass has run.
