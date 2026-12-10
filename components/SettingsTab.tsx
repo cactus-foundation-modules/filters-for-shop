@@ -20,6 +20,11 @@ const TOGGLES: Array<{ key: keyof FltSettings; label: string; hint: string }> = 
     label: 'Open products with the filtered options already chosen',
     hint: 'Clicking a card while Blue is ticked opens the product with its blue options pre-selected, ready to add to the basket.',
   },
+  {
+    key: 'redirectToCollection',
+    label: 'Send shoppers to the matching collection page',
+    hint: 'When a category is filtered to exactly what one of your published filter collections shows (Office Chairs with Black ticked, say, and a Black Office Chairs page), take the shopper to that page. Left off, they stay where they are and only search engines are told the collection is the main page.',
+  },
 ]
 
 // A sub-tab of shop's settings tab rather than a top-level Settings tab, hosted

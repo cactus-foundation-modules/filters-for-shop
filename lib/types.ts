@@ -75,6 +75,10 @@ export type FltSettings = {
   hideEmptyFilters: boolean
   swapCardImages: boolean
   preselectOnClick: boolean
+  /** 308 a category page filtered to exactly a published collection's filters
+   *  over to that collection (migration 008). Off by default: then only the
+   *  canonical changes. */
+  redirectToCollection: boolean
 }
 
 // One distinct (name, label) pair across the whole catalogue, for the admin

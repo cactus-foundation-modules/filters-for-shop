@@ -1,5 +1,6 @@
 import { prisma } from '@/lib/db/prisma'
 import { Prisma } from '@prisma/client'
+import { invalidateCategoryCollectionIndex } from '@/modules/filters-for-shop/lib/db/category-collection-index'
 import type { FltControlType, FltFilter, FltGroup, FltGroupKind, FltRule, FltRuleSource } from '@/modules/filters-for-shop/lib/types'
 
 // Numeric columns come back from $queryRaw as Prisma.Decimal - never trust the
@@ -112,10 +113,13 @@ export async function updateGroup(id: string, fields: { name?: string; slug?: st
       "show_counts" = COALESCE(${fields.showCounts ?? null}::boolean, "show_counts")
     WHERE "id" = ${id}
   `
+  // A group slug is half of every collection's filter-set key.
+  invalidateCategoryCollectionIndex()
 }
 
 export async function deleteGroup(id: string): Promise<void> {
   await prisma.$executeRaw`DELETE FROM "flt_groups" WHERE "id" = ${id}`
+  invalidateCategoryCollectionIndex()
 }
 
 export async function reorderGroups(ids: string[]): Promise<void> {
@@ -185,10 +189,12 @@ export async function updateFilter(id: string, fields: { label?: string; slug?: 
       "price_max" = CASE WHEN ${fields.priceMax !== undefined} THEN ${fields.priceMax ?? null}::numeric ELSE "price_max" END
     WHERE "id" = ${id}
   `
+  invalidateCategoryCollectionIndex()
 }
 
 export async function deleteFilter(id: string): Promise<void> {
   await prisma.$executeRaw`DELETE FROM "flt_filters" WHERE "id" = ${id}`
+  invalidateCategoryCollectionIndex()
 }
 
 export async function reorderFilters(groupId: string, ids: string[]): Promise<void> {

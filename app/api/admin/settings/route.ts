@@ -13,6 +13,7 @@ const Body = z.object({
   hideEmptyFilters: z.boolean().optional(),
   swapCardImages: z.boolean().optional(),
   preselectOnClick: z.boolean().optional(),
+  redirectToCollection: z.boolean().optional(),
 })
 
 export async function PUT(request: Request) {

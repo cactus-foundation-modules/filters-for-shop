@@ -1,5 +1,6 @@
 import { prisma } from '@/lib/db/prisma'
 import { Prisma } from '@prisma/client'
+import { invalidateCategoryCollectionIndex } from '@/modules/filters-for-shop/lib/db/category-collection-index'
 import type { FltCollection, FltCollectionSource, FltCollectionStatus, FltPuckData } from '@/modules/filters-for-shop/lib/types'
 import { normaliseFaqSet, type ShpFaqSet } from '@/modules/shop/lib/faq'
 
@@ -148,6 +149,7 @@ export async function createCollection(fields: {
   `
   const row = rows[0]
   if (!row) throw new Error('flt_collections insert returned no row')
+  invalidateCategoryCollectionIndex()
   return { id: row.id }
 }
 
@@ -197,10 +199,12 @@ export async function updateCollection(id: string, fields: FltCollectionUpdate):
       "updated_at" = CURRENT_TIMESTAMP
     WHERE "id" = ${id}
   `
+  invalidateCategoryCollectionIndex()
 }
 
 export async function deleteCollection(id: string): Promise<void> {
   await prisma.$executeRaw`DELETE FROM "flt_collections" WHERE "id" = ${id}`
+  invalidateCategoryCollectionIndex()
 }
 
 export async function reorderCollections(ids: string[]): Promise<void> {
@@ -210,6 +214,7 @@ export async function reorderCollections(ids: string[]): Promise<void> {
     FROM (SELECT unnest(${ids}::text[]) AS id, generate_subscripts(${ids}::text[], 1) - 1 AS ord) u
     WHERE "flt_collections"."id" = u.id
   `
+  invalidateCategoryCollectionIndex()
 }
 
 // Replaces the ticked-on-arrival set wholesale - the admin always sends the full
@@ -227,6 +232,7 @@ export async function setCollectionFilters(collectionId: string, filterIds: stri
     `
     await tx.$executeRaw`UPDATE "flt_collections" SET "updated_at" = CURRENT_TIMESTAMP WHERE "id" = ${collectionId}`
   })
+  invalidateCategoryCollectionIndex()
 }
 
 /**
