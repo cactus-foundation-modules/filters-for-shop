@@ -41,6 +41,11 @@ export async function listFilterShelf(scope: FltShelfScope): Promise<{ products:
   const categoryFilter = scope.categorySlug
     ? await resolveCategoryProductFilter(scope.categorySlug, config.categoryProductDisplayMode)
     : {}
+  // A category shelf shows staff the category's drafts too, when the shop is set
+  // to (shop's lib/draft-visibility.ts). Spread from a variable rather than
+  // written into the call so this still compiles against a shop from before the
+  // option, which simply ignores it.
+  const categoryListing = { categoryListing: Boolean(scope.categorySlug) }
   const want = Math.min(FLT_SHELF_CEILING, Math.max(1, Math.floor(Number(scope.fetchCount)) || 24))
   const perPage = Math.min(want, HARD_MAX_PER_PAGE)
   const readPage = (page: number) =>
@@ -50,6 +55,7 @@ export async function listFilterShelf(scope: FltShelfScope): Promise<{ products:
       collectionSlug: scope.collectionSlug || undefined,
       tagSlug: scope.tagSlug || undefined,
       supplierSlug: scope.supplierSlug || undefined,
+      ...categoryListing,
       page,
       perPage,
       maxPerPage: perPage,

@@ -2,6 +2,7 @@ import type { ReactNode } from 'react'
 import { getProductsByIds } from '@/modules/shop/lib/db'
 import { filterHiddenOutOfStock } from '@/modules/shop/lib/stock-visibility'
 import { getShopConfigCached } from '@/modules/shop/lib/config'
+import { canPreviewDraftProducts } from '@/modules/shop/lib/access'
 import { getShopBreakpoints } from '@/modules/shop/lib/breakpoints'
 import { resolveCardTemplate } from '@/modules/shop/lib/card-template'
 import { buildGridCardItems } from '@/modules/shop/lib/grid-page'
@@ -48,13 +49,20 @@ export async function renderSearchFilterGrid(
   if (config.shopStatus === 'CLOSED') return null
 
   const productById = await getProductsByIds(productIds.slice(0, MAX_PRODUCTS))
+  // A search can hand staff their drafts too (the search settings decide), so a
+  // draft stays in the grid for whoever may open its page - asked only when one
+  // is actually in the set, so a shopper's search never reads a cookie for it.
+  const hasDraft = productIds.some((id) => productById.get(id)?.status === 'DRAFT')
+  const draftsAllowed = hasDraft && (await canPreviewDraftProducts().catch(() => false))
   // Relevance order kept, and anything the storefront would not list dropped -
   // including whatever the shop hides for being out of stock. A search page
   // that turns up what the category page next door refuses to is no use.
   const products = await filterHiddenOutOfStock(
     productIds
       .map((id) => productById.get(id))
-      .filter((p): p is NonNullable<typeof p> => Boolean(p && p.status === 'ACTIVE' && !p.catalogueHidden)),
+      .filter((p): p is NonNullable<typeof p> => Boolean(
+        p && !p.catalogueHidden && (p.status === 'ACTIVE' || (draftsAllowed && p.status === 'DRAFT')),
+      )),
   )
   // One product is not a set to filter, and no products is not a grid at all.
   // Either way the caller falls back to its plain cards.
